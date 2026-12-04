@@ -88,7 +88,7 @@ class ReminderApp:
         add_btn.pack(side='right')
 
         content_frame = tk.Frame(root, bg=BG_MAIN)
-        content_frame.pack(fill='both', expand=True, padx=24, pady=(0, 8))
+        content_frame.pack(fill='both', expand=True, padx=24, pady=(12, 8))
 
         self.list_canvas = tk.Canvas(content_frame, bg=BG_MAIN, highlightthickness=0)
         scrollbar = ttk.Scrollbar(content_frame, orient="vertical", command=self.list_canvas.yview)
@@ -520,8 +520,9 @@ class ReminderApp:
 
         detail_win = tk.Toplevel(self.root)
         detail_win.title("Event Details")
-        detail_win.geometry("420x340")
-        detail_win.resizable(False, False)
+        detail_win.geometry("450x410")
+        detail_win.minsize(380, 320)
+        detail_win.resizable(True, True)
         detail_win.configure(bg=BG_MAIN)
         detail_win.grab_set()
 
@@ -544,8 +545,8 @@ class ReminderApp:
 
         tk.Label(
             inner, text=event['name'], bg=BG_SURFACE, fg=TEXT_PRIMARY,
-            font=('Segoe UI', 14, 'bold'), wraplength=350, justify='left'
-        ).pack(anchor='w', pady=(0, 10))
+            font=('Segoe UI', 14, 'bold'), wraplength=380, justify='left'
+        ).pack(anchor='w', pady=(0, 8))
 
         time_display = event['time'] if event.get('time') else "No specific time"
         readable_date = format_readable_date(event['date'])
@@ -553,25 +554,44 @@ class ReminderApp:
         tk.Label(
             inner, text=f"Date: {readable_date}", bg=BG_SURFACE, fg=TEXT_PRIMARY,
             font=('Segoe UI', 10)
-        ).pack(anchor='w', pady=2)
+        ).pack(anchor='w', pady=1)
         tk.Label(
             inner, text=f"Time: {time_display}", bg=BG_SURFACE, fg=TEXT_PRIMARY,
             font=('Segoe UI', 10)
-        ).pack(anchor='w', pady=(2, 12))
+        ).pack(anchor='w', pady=(1, 10))
 
         tk.Label(
             inner, text="Description", bg=BG_SURFACE, fg=TEXT_SECONDARY,
             font=('Segoe UI', 9, 'bold')
-        ).pack(anchor='w')
-
-        desc_content = event.get('description') or "No description provided."
-        tk.Label(
-            inner, text=desc_content, bg=BG_SURFACE, fg=TEXT_PRIMARY,
-            font=('Segoe UI', 10), wraplength=350, justify='left'
-        ).pack(anchor='w', pady=(4, 16))
+        ).pack(anchor='w', pady=(0, 4))
 
         btn_frame = tk.Frame(inner, bg=BG_SURFACE)
-        btn_frame.pack(side='bottom', fill='x')
+        btn_frame.pack(side='bottom', fill='x', pady=(12, 0))
+
+        desc_box_frame = tk.Frame(
+            inner, bg=BG_SURFACE, highlightbackground=BORDER_SUBTLE, highlightthickness=1
+        )
+        desc_box_frame.pack(fill='both', expand=True)
+
+        desc_scrollbar = ttk.Scrollbar(desc_box_frame, orient="vertical")
+        desc_widget = tk.Text(
+            desc_box_frame, bg=BG_SURFACE, fg=TEXT_PRIMARY,
+            font=('Segoe UI', 10), relief='flat', bd=0,
+            padx=8, pady=6, wrap='word', yscrollcommand=desc_scrollbar.set
+        )
+        desc_scrollbar.config(command=desc_widget.yview)
+
+        desc_content = (event.get('description') or "").strip() or "No description provided."
+        desc_widget.insert('1.0', desc_content)
+        desc_widget.config(state='disabled')
+
+        def on_desc_wheel(e):
+            desc_widget.yview_scroll(int(-1 * (e.delta / 120)), "units")
+            return "break"
+
+        desc_widget.bind("<MouseWheel>", on_desc_wheel)
+        desc_scrollbar.pack(side='right', fill='y')
+        desc_widget.pack(side='left', fill='both', expand=True)
 
         def handle_edit():
             detail_win.destroy()
@@ -600,8 +620,8 @@ class ReminderApp:
 
 
 if __name__ == "__main__":
-	root = tk.Tk()
-	icon = tk.PhotoImage(file="altilunium.png")
-	root.iconphoto(True, icon)
-	app = ReminderApp(root)
-	root.mainloop()
+    root = tk.Tk()
+    icon = tk.PhotoImage(file="altilunium.png")
+    root.iconphoto(True, icon)
+    app = ReminderApp(root)
+    root.mainloop()
