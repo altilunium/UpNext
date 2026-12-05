@@ -2,10 +2,11 @@ import calendar
 import json
 import os
 import tkinter as tk
-from tkinter import ttk, messagebox
+from tkinter import ttk, messagebox, simpledialog
 from datetime import datetime
 
 DATA_FILE = 'final_events.txt'
+DEFAULT_TIMELINE = 'main timeline'
 
 
 BG_MAIN = '#f3f3f3'
@@ -49,11 +50,12 @@ class ReminderApp:
     def __init__(self, root):
         self.root = root
         self.root.title("UpNext")
-        self.root.geometry("880x580")
-        self.root.minsize(720, 460)
+        self.root.geometry("1040x600")
+        self.root.minsize(860, 460)
         self.root.configure(bg=BG_MAIN)
 
         self.configure_styles()
+        self.timelines = [DEFAULT_TIMELINE]
         self.events = []
         self.load_events()
 
@@ -69,8 +71,8 @@ class ReminderApp:
             font=('Segoe UI', 18, 'bold')
         ).pack(side='left')
 
-        self.filter_var = tk.StringVar(value="Show all events")
-        filter_options = ["Show all events", "Show only future events", "Show only past events"]
+        self.filter_var = tk.StringVar(value="Show only future events")
+        filter_options = ["Show only future events", "Show only past events", "Show all events"]
         self.filter_dropdown = ttk.Combobox(
             header_inner, textvariable=self.filter_var, values=filter_options,
             state="readonly", width=22, font=('Segoe UI', 10)
@@ -85,7 +87,50 @@ class ReminderApp:
             font=('Segoe UI', 10, 'bold'),
             command=lambda: self.open_event_form()
         )
-        add_btn.pack(side='right')
+        add_btn.pack(side='right', padx=(10, 0))
+
+        self.delete_tl_btn = tk.Button(
+            header_inner, text="Delete TL", bg='#fee2e2', fg='#b91c1c',
+            activebackground='#fecaca', activeforeground='#991b1b',
+            disabledforeground='#9ca3af',
+            relief='flat', bd=0, padx=10, pady=6, cursor="hand2",
+            font=('Segoe UI', 9, 'bold'),
+            command=self.delete_selected_timeline
+        )
+        self.delete_tl_btn.pack(side='right', padx=(6, 10))
+
+        self.rename_tl_btn = tk.Button(
+            header_inner, text="Rename TL", bg='#e5e7eb', fg=TEXT_PRIMARY,
+            activebackground='#d1d5db', activeforeground=TEXT_PRIMARY,
+            disabledforeground='#9ca3af',
+            relief='flat', bd=0, padx=10, pady=6, cursor="hand2",
+            font=('Segoe UI', 9, 'bold'),
+            command=self.rename_selected_timeline
+        )
+        self.rename_tl_btn.pack(side='right', padx=(6, 0))
+
+        new_tl_btn = tk.Button(
+            header_inner, text="+ New Timeline", bg='#e5e7eb', fg=TEXT_PRIMARY,
+            activebackground='#d1d5db', activeforeground=TEXT_PRIMARY,
+            relief='flat', bd=0, padx=12, pady=6, cursor="hand2",
+            font=('Segoe UI', 10, 'bold'),
+            command=self.create_timeline_dialog
+        )
+        new_tl_btn.pack(side='right', padx=(6, 0))
+
+        self.timeline_var = tk.StringVar(value="All Timelines")
+        self.timeline_dropdown = ttk.Combobox(
+            header_inner, textvariable=self.timeline_var,
+            values=self.get_timeline_filter_options(),
+            state="readonly", width=18, font=('Segoe UI', 10)
+        )
+        self.timeline_dropdown.pack(side='right')
+        self.timeline_dropdown.bind("<<ComboboxSelected>>", self.on_timeline_selected)
+
+        tk.Label(
+            header_inner, text="Timeline:", bg=BG_SURFACE, fg=TEXT_SECONDARY,
+            font=('Segoe UI', 10, 'bold')
+        ).pack(side='right', padx=(0, 6))
 
         content_frame = tk.Frame(root, bg=BG_MAIN)
         content_frame.pack(fill='both', expand=True, padx=24, pady=(12, 8))
@@ -118,8 +163,123 @@ class ReminderApp:
             bg=BG_SURFACE, fg=TEXT_SECONDARY, font=('Segoe UI', 9)
         ).pack(side='left', padx=24, pady=8)
 
+        self.update_timeline_action_buttons()
         self.render_events()
         self.update_clock()
+
+    def get_timeline_filter_options(self):
+        return ["All Timelines"] + list(self.timelines)
+
+    def update_timeline_action_buttons(self):
+        selected = self.timeline_var.get()
+        is_specific = selected != "All Timelines" and selected in self.timelines
+        self.rename_tl_btn.config(state='normal' if is_specific else 'disabled')
+        can_delete = is_specific and selected != DEFAULT_TIMELINE
+        self.delete_tl_btn.config(state='normal' if can_delete else 'disabled')
+
+    def on_timeline_selected(self, event=None):
+        self.update_timeline_action_buttons()
+        self.render_events()
+
+    def refresh_timeline_dropdown(self, select_timeline=None):
+        options = self.get_timeline_filter_options()
+        self.timeline_dropdown['values'] = options
+        if select_timeline and select_timeline in options:
+            self.timeline_var.set(select_timeline)
+        elif self.timeline_var.get() not in options:
+            self.timeline_var.set("All Timelines")
+        self.update_timeline_action_buttons()
+
+    def create_timeline_dialog(self):
+        name = simpledialog.askstring("New Timeline", "Enter a name for the new timeline:", parent=self.root)
+        if name is None:
+            return
+        cleaned = name.strip()
+        if not cleaned:
+            messagebox.showwarning("Invalid Name", "Timeline name cannot be empty.", parent=self.root)
+            return
+        if cleaned in self.timelines:
+            messagebox.showinfo("Timeline Exists", f"'{cleaned}' already exists.", parent=self.root)
+            self.refresh_timeline_dropdown(select_timeline=cleaned)
+            self.render_events()
+            return
+
+        self.timelines.append(cleaned)
+        self.save_events()
+        self.refresh_timeline_dropdown(select_timeline=cleaned)
+        self.render_events()
+
+    def rename_selected_timeline(self):
+        old_name = self.timeline_var.get()
+        if old_name == "All Timelines" or old_name not in self.timelines:
+            return
+
+        new_name = simpledialog.askstring(
+            "Rename Timeline",
+            f"Enter a new name for '{old_name}':",
+            initialvalue=old_name,
+            parent=self.root
+        )
+        if new_name is None:
+            return
+
+        cleaned = new_name.strip()
+        if not cleaned:
+            messagebox.showwarning("Invalid Name", "Timeline name cannot be empty.", parent=self.root)
+            return
+        if cleaned == old_name:
+            return
+        if cleaned in self.timelines:
+            messagebox.showwarning("Duplicate Name", f"A timeline named '{cleaned}' already exists.", parent=self.root)
+            return
+
+        idx = self.timelines.index(old_name)
+        self.timelines[idx] = cleaned
+        for ev in self.events:
+            if (ev.get('timeline') or DEFAULT_TIMELINE) == old_name:
+                ev['timeline'] = cleaned
+
+        self.save_events()
+        self.refresh_timeline_dropdown(select_timeline=cleaned)
+        self.render_events()
+
+    def delete_selected_timeline(self):
+        target = self.timeline_var.get()
+        if target == "All Timelines" or target not in self.timelines:
+            return
+        if target == DEFAULT_TIMELINE:
+            messagebox.showwarning("Protected Timeline", f"'{DEFAULT_TIMELINE}' cannot be deleted.", parent=self.root)
+            return
+
+        matching_events = [
+            ev for ev in self.events
+            if (ev.get('timeline') or DEFAULT_TIMELINE) == target
+        ]
+
+        if matching_events:
+            choice = messagebox.askyesnocancel(
+                "Delete Timeline",
+                f"Delete '{target}' ({len(matching_events)} event(s))?\n\n"
+                f"Yes: Move its events to '{DEFAULT_TIMELINE}'\n"
+                f"No: Delete its events too\n"
+                f"Cancel: Keep timeline",
+                parent=self.root
+            )
+            if choice is None:
+                return
+            if choice:
+                for ev in matching_events:
+                    ev['timeline'] = DEFAULT_TIMELINE
+            else:
+                self.events = [ev for ev in self.events if ev not in matching_events]
+        else:
+            if not messagebox.askyesno("Delete Timeline", f"Delete empty timeline '{target}'?", parent=self.root):
+                return
+
+        self.timelines.remove(target)
+        self.save_events()
+        self.refresh_timeline_dropdown(select_timeline="All Timelines")
+        self.render_events()
 
     def configure_styles(self):
         style = ttk.Style()
@@ -148,18 +308,57 @@ class ReminderApp:
             self.list_canvas.yview_scroll(int(-1 * (event.delta / 120)), "units")
 
     def load_events(self):
+        self.timelines = [DEFAULT_TIMELINE]
         self.events = []
+
         if not os.path.exists(DATA_FILE):
             with open(DATA_FILE, 'w', encoding='utf-8') as f:
                 pass
+            self.save_events()
             return
 
         with open(DATA_FILE, 'r', encoding='utf-8') as f:
             content = f.read().strip()
             if not content:
+                self.save_events()
                 return
+
             try:
-                self.events = json.loads(content)
+                parsed = json.loads(content)
+                if isinstance(parsed, dict):
+                    loaded_timelines = parsed.get("timelines", [])
+                    if isinstance(loaded_timelines, list):
+                        for t in loaded_timelines:
+                            if isinstance(t, str) and t.strip() and t.strip() not in self.timelines:
+                                self.timelines.append(t.strip())
+                    raw_events = parsed.get("events", [])
+                    if isinstance(raw_events, list):
+                        for ev in raw_events:
+                            if isinstance(ev, dict) and 'name' in ev and 'date' in ev:
+                                tl = (ev.get('timeline') or DEFAULT_TIMELINE).strip() or DEFAULT_TIMELINE
+                                if tl not in self.timelines:
+                                    self.timelines.append(tl)
+                                self.events.append({
+                                    "name": ev['name'],
+                                    "date": ev['date'],
+                                    "time": ev.get('time', ''),
+                                    "description": ev.get('description', ''),
+                                    "timeline": tl
+                                })
+                elif isinstance(parsed, list):
+                    for ev in parsed:
+                        if isinstance(ev, dict) and 'name' in ev and 'date' in ev:
+                            tl = (ev.get('timeline') or DEFAULT_TIMELINE).strip() or DEFAULT_TIMELINE
+                            if tl not in self.timelines:
+                                self.timelines.append(tl)
+                            self.events.append({
+                                "name": ev['name'],
+                                "date": ev['date'],
+                                "time": ev.get('time', ''),
+                                "description": ev.get('description', ''),
+                                "timeline": tl
+                            })
+                    self.save_events()
             except json.JSONDecodeError:
                 for line in content.splitlines():
                     parts = line.split(',')
@@ -170,15 +369,20 @@ class ReminderApp:
                                 "name": parts[0].strip(),
                                 "date": dt,
                                 "time": "",
-                                "description": ""
+                                "description": "",
+                                "timeline": DEFAULT_TIMELINE
                             })
                         except ValueError:
                             continue
                 self.save_events()
 
     def save_events(self):
+        payload = {
+            "timelines": self.timelines,
+            "events": self.events
+        }
         with open(DATA_FILE, 'w', encoding='utf-8') as f:
-            json.dump(self.events, f, indent=2)
+            json.dump(payload, f, indent=2)
 
     def update_clock(self):
         now = datetime.now()
@@ -261,10 +465,21 @@ class ReminderApp:
 
         now = datetime.now()
         filter_choice = self.filter_var.get()
-        self.events.sort(key=lambda x: (x['date'], x.get('time', '')))
+        selected_timeline = self.timeline_var.get()
+
+        reverse_order = (filter_choice == "Show only past events")
+        sorted_events = sorted(
+            self.events,
+            key=lambda x: (x['date'], x.get('time', '')),
+            reverse=reverse_order
+        )
 
         visible_count = 0
-        for event in self.events:
+        for event in sorted_events:
+            ev_timeline = event.get('timeline') or DEFAULT_TIMELINE
+            if selected_timeline != "All Timelines" and ev_timeline != selected_timeline:
+                continue
+
             info = self.classify_event(event, now)
             is_past = (info["category"] == "past")
 
@@ -357,7 +572,7 @@ class ReminderApp:
     def open_event_form(self, existing_event=None):
         form_win = tk.Toplevel(self.root)
         form_win.title("Edit Event" if existing_event else "New Event")
-        form_win.geometry("460x430")
+        form_win.geometry("460x490")
         form_win.resizable(False, False)
         form_win.configure(bg=BG_MAIN)
         form_win.grab_set()
@@ -373,6 +588,21 @@ class ReminderApp:
         name_entry.pack(fill='x', pady=(4, 12), ipady=3)
         if existing_event:
             name_entry.insert(0, existing_event['name'])
+
+        tk.Label(inner, text="Timeline", bg=BG_SURFACE, fg=TEXT_PRIMARY, font=('Segoe UI', 10, 'bold')).pack(anchor='w')
+        if existing_event:
+            default_tl = existing_event.get('timeline') or DEFAULT_TIMELINE
+        elif self.timeline_var.get() != "All Timelines":
+            default_tl = self.timeline_var.get()
+        else:
+            default_tl = DEFAULT_TIMELINE
+
+        tl_var = tk.StringVar(value=default_tl if default_tl in self.timelines else DEFAULT_TIMELINE)
+        tl_combo = ttk.Combobox(
+            inner, textvariable=tl_var, values=list(self.timelines),
+            state="readonly", font=('Segoe UI', 10)
+        )
+        tl_combo.pack(fill='x', pady=(4, 12))
 
         tk.Label(inner, text="Date", bg=BG_SURFACE, fg=TEXT_PRIMARY, font=('Segoe UI', 10, 'bold')).pack(anchor='w')
         date_frame = tk.Frame(inner, bg=BG_SURFACE)
@@ -481,12 +711,17 @@ class ReminderApp:
                     messagebox.showwarning("Invalid Time", "Hour must be 00-23 and minute 00-59.", parent=form_win)
                     return
 
+            chosen_timeline = (tl_var.get() or DEFAULT_TIMELINE).strip() or DEFAULT_TIMELINE
+            if chosen_timeline not in self.timelines:
+                self.timelines.append(chosen_timeline)
+
             description = desc_text.get("1.0", "end").strip()
             event_data = {
                 "name": name,
                 "date": selected_date,
                 "time": selected_time,
-                "description": description
+                "description": description,
+                "timeline": chosen_timeline
             }
 
             if existing_event:
@@ -496,6 +731,7 @@ class ReminderApp:
                 self.events.append(event_data)
 
             self.save_events()
+            self.refresh_timeline_dropdown()
             self.render_events()
             form_win.destroy()
 
@@ -517,11 +753,12 @@ class ReminderApp:
 
     def open_detail_window(self, event):
         info = self.classify_event(event, datetime.now())
+        ev_timeline = event.get('timeline') or DEFAULT_TIMELINE
 
         detail_win = tk.Toplevel(self.root)
         detail_win.title("Event Details")
-        detail_win.geometry("450x410")
-        detail_win.minsize(380, 320)
+        detail_win.geometry("450x430")
+        detail_win.minsize(380, 340)
         detail_win.resizable(True, True)
         detail_win.configure(bg=BG_MAIN)
         detail_win.grab_set()
@@ -551,6 +788,10 @@ class ReminderApp:
         time_display = event['time'] if event.get('time') else "No specific time"
         readable_date = format_readable_date(event['date'])
 
+        tk.Label(
+            inner, text=f"Timeline: {ev_timeline}", bg=BG_SURFACE, fg=TEXT_SECONDARY,
+            font=('Segoe UI', 10, 'bold')
+        ).pack(anchor='w', pady=1)
         tk.Label(
             inner, text=f"Date: {readable_date}", bg=BG_SURFACE, fg=TEXT_PRIMARY,
             font=('Segoe UI', 10)
@@ -621,7 +862,7 @@ class ReminderApp:
 
 if __name__ == "__main__":
     root = tk.Tk()
-    icon = tk.PhotoImage(file="altilunium.png")
+    icon = tk.PhotoImage(file="logo.png")
     root.iconphoto(True, icon)
     app = ReminderApp(root)
     root.mainloop()
